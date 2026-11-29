@@ -21,6 +21,12 @@ try {
 } catch (_) {
   ytDlpVersion = "";
 }
+let denoVersion = "";
+try {
+  denoVersion = execFileSync("deno", ["--version"], { encoding: "utf8", timeout: 4000 }).split(/\r?\n/)[0].trim();
+} catch (_) {
+  denoVersion = "";
+}
 
 const PORT = Number(process.env.PORT || 4848);
 const HOST = process.env.HOST || "0.0.0.0";
@@ -282,25 +288,22 @@ function extractYtDlpError(err, stderr) {
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter(Boolean);
+  const warns = rawLines.filter((l) => /\bWARNING:/i.test(l)).slice(-2);
   const errLine = rawLines.find((l) => /\bERROR:/i.test(l));
-  if (errLine) return errLine.slice(0, 240);
-  if (rawLines.length > 0) return rawLines[rawLines.length - 1].slice(0, 240);
+  const picked = [];
+  if (warns.length) picked.push(warns.join(" | "));
+  if (errLine) picked.push(errLine);
+  if (picked.length > 0) return picked.join(" | ").slice(0, 420);
+  if (rawLines.length > 0) return rawLines.slice(-2).join(" | ").slice(0, 420);
   const msg = String((err && err.message) || "yt-dlp failed").trim();
-  return msg.replace(/^Command failed:\s*yt-dlp[^\n]*\n?/i, "").trim().slice(0, 240) || "yt-dlp failed";
+  return msg.replace(/^Command failed:\s*yt-dlp[^\n]*\n?/i, "").trim().slice(0, 320) || "yt-dlp failed";
 }
 
-function resolveYouTubeStream(url) {
+function execYtDlpJson(args) {
   return new Promise((resolve, reject) => {
     execFile(
       "yt-dlp",
-      [
-        "--force-ipv4",
-        "--no-playlist",
-        "--js-runtimes", "node:" + process.execPath,
-        "-f", "bestaudio[ext=webm]/bestaudio[ext=m4a]/bestaudio/best",
-        "--dump-single-json",
-        url
-      ],
+      args,
       { timeout: 35000, maxBuffer: 4 * 1024 * 1024 },
       (err, stdout, stderr) => {
         if (err) {
@@ -334,6 +337,34 @@ function resolveYouTubeStream(url) {
       }
     );
   });
+}
+
+async function resolveYouTubeStream(url) {
+  const baseArgs = [
+    "--no-playlist",
+    "--js-runtimes", "deno:/usr/local/bin/deno",
+    "--js-runtimes", "node:" + process.execPath,
+    "-f", "bestaudio[ext=webm]/bestaudio[ext=m4a]/bestaudio/best",
+    "--dump-single-json"
+  ];
+  try {
+    return await execYtDlpJson([...baseArgs, url]);
+  } catch (firstErr) {
+    const m = firstErr.message || "";
+    if (/not a bot|sign in|private video|unavailable|timed out/i.test(m)) {
+      throw firstErr;
+    }
+    try {
+      return await execYtDlpJson([
+        "--force-ipv4",
+        "--extractor-args", "youtube:player_client=tv,web_safari,mweb",
+        ...baseArgs,
+        url
+      ]);
+    } catch (secondErr) {
+      throw new Error((secondErr.message || m).slice(0, 420));
+    }
+  }
 }
 
 async function playNextInQueue(bot) {
@@ -648,6 +679,7 @@ const server = http.createServer(async (req, res) => {
         authenticated: isAuthorized(req),
         voiceSupported: Boolean(Voice),
         ytDlpVersion: ytDlpVersion || null,
+        denoVersion: denoVersion || null,
         botCount: bots.size,
         time: new Date().toISOString()
       });
