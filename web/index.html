@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="solo">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Discord Bot Web Controller — Shadow Panel</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <!-- Animated Ambient Background (Anime Character Layer + Aura Canvas + Optional Video) -->
+  <div id="animeBgLayer" class="anime-bg-layer"></div>
+  <video id="bgVideo" class="bg-video hidden" autoplay loop muted playsinline></video>
+  <canvas id="auraCanvas" class="aura-canvas"></canvas>
+
+  <!-- Optional Auth Gate (used when hosted on Render / Cloud with PANEL_PASSWORD) -->
+  <div id="authModal" class="modal hidden">
+    <div class="modal-card anime-glow">
+      <h2>Panel Unlock</h2>
+      <p class="muted">Enter your panel access password to control your bots.</p>
+      <form id="authForm">
+        <input id="authPasswordInput" type="password" placeholder="Panel password" autocomplete="current-password" required />
+        <div id="authError" class="error-text hidden"></div>
+        <button type="submit" class="btn primary full">Unlock Dashboard</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Add Bot Modal -->
+  <div id="addBotModal" class="modal hidden">
+    <div class="modal-card anime-glow">
+      <div class="modal-head">
+        <h2>Connect Discord Bot</h2>
+        <button id="closeAddBotBtn" class="icon-btn" type="button" aria-label="Close">&times;</button>
+      </div>
+      <p class="muted">
+        Paste your official Discord <strong>Bot Token</strong> from Discord Developer Portal.
+        Tokens connect via <code>Bot</code> authorization only.
+      </p>
+      <form id="addBotForm">
+        <label class="field-label" for="botTokenInput">Bot Token</label>
+        <input id="botTokenInput" type="password" placeholder="Paste official Bot Token..." autocomplete="off" required />
+        <label class="checkbox-row">
+          <input id="rememberTokenChk" type="checkbox" checked />
+          <span>Save bot in this browser (auto-reconnect on refresh)</span>
+        </label>
+        <div id="addBotError" class="error-text hidden"></div>
+        <div class="modal-actions">
+          <button type="button" id="cancelAddBotBtn" class="btn secondary">Cancel</button>
+          <button type="submit" id="connectBotSubmit" class="btn primary">Add &amp; Connect Bot</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="topbar-left">
+        <button id="mobileMenuBtn" class="icon-btn mobile-only" type="button" title="Bots & Channels">&#9776;</button>
+        <div class="brand">
+          <span class="brand-dot"></span>
+          <span>SHADOW BOT PANEL</span>
+        </div>
+        <span id="activeBotHeader" class="bot-pill hidden"></span>
+      </div>
+      <div class="topbar-right">
+        <select id="themeSelect" class="theme-select" title="Select UI Theme">
+          <option value="solo">Solo Leveling</option>
+          <option value="jjk">Jujutsu Kaisen</option>
+          <option value="classic">Discord Dark</option>
+        </select>
+        <span id="keepAliveBadge" class="keepalive-pill" title="Auto-ping every 5 minutes">Ping: 05:00</span>
+        <button id="toggleControlsBtn" class="btn secondary small" type="button">Controls</button>
+        <button id="openAddBotTopBtn" class="btn primary small" type="button">+ Add Bot</button>
+      </div>
+    </header>
+
+    <div class="workspace">
+      <aside id="leftSidebar" class="sidebar-wrap">
+        <div class="bot-rail">
+          <div id="botRailList" class="bot-rail-list"></div>
+          <button id="openAddBotRailBtn" class="rail-add-btn" type="button" title="Add Discord Bot Token">+</button>
+        </div>
+
+        <div class="nav-column">
+          <div class="nav-header">
+            <div>
+              <div id="botDisplayName" class="nav-title">Arise — No Bot</div>
+              <div id="botStatusLine" class="nav-sub">Add a Bot Token to start</div>
+            </div>
+            <button id="disconnectBotBtn" class="icon-btn danger hidden" type="button" title="Disconnect Bot">&#x23FB;</button>
+          </div>
+
+          <div id="intentWarning" class="warn-banner hidden">
+            Message Content Intent is OFF in Developer Portal; outgoing send &amp; status work, incoming guild text may be empty.
+          </div>
+
+          <div class="nav-actions">
+            <button id="refreshGuildsBtn" class="btn secondary mini" type="button">Refresh Servers</button>
+            <button id="copyInviteBtn" class="btn secondary mini" type="button">Copy Invite</button>
+          </div>
+
+          <div class="dm-opener">
+            <input id="dmUserIdInput" type="text" placeholder="DM User ID (optional)" />
+            <button id="openDmBtn" class="btn secondary mini" type="button">DM</button>
+          </div>
+
+          <div class="section-label">Servers</div>
+          <div id="guildList" class="scroll-list guild-list"></div>
+
+          <div class="section-label">Channels</div>
+          <div id="channelList" class="scroll-list channel-list"></div>
+        </div>
+      </aside>
+
+      <main class="chat-area">
+        <div class="chat-header">
+          <div>
+            <div id="currentChannelTitle" class="chat-title"># select-a-channel</div>
+            <div id="currentChannelMeta" class="chat-sub">Connect a bot and pick a server channel or DM</div>
+          </div>
+          <div class="chat-header-actions">
+            <button id="refreshMsgsBtn" class="btn secondary mini" type="button">Refresh</button>
+          </div>
+        </div>
+
+        <div id="messageList" class="message-list">
+          <div class="empty-state anime-card">
+            <div class="anime-badge">SYSTEM READY</div>
+            <h3>Shadow Bot Controller</h3>
+            <p>Click <strong>+ Add Bot</strong>, paste your official Discord Bot Token, and control multiple bots live — Streaming status, messages, auto-replies, and built-in Video Clip Player.</p>
+          </div>
+        </div>
+
+        <div id="replyBar" class="reply-bar hidden">
+          <span id="replyBarText">Replying to message</span>
+          <button id="cancelReplyBtn" class="icon-btn" type="button">&times;</button>
+        </div>
+
+        <form id="composerForm" class="composer">
+          <div id="embedEditor" class="embed-editor hidden">
+            <div class="embed-row">
+              <input id="embedTitleInput" type="text" placeholder="Embed Title" />
+              <input id="embedColorInput" type="color" value="#8b5cf6" title="Embed Color" />
+            </div>
+            <textarea id="embedDescInput" rows="2" placeholder="Embed Description"></textarea>
+            <input id="embedFooterInput" type="text" placeholder="Embed Footer (optional)" />
+          </div>
+          <div class="composer-bar">
+            <button id="toggleEmbedBtn" class="btn secondary mini" type="button" title="Toggle Rich Embed">Embed</button>
+            <input id="messageInput" type="text" placeholder="Send message as bot..." autocomplete="off" />
+            <button id="sendMsgBtn" class="btn primary" type="submit">Send</button>
+          </div>
+        </form>
+      </main>
+
+      <aside id="controlsPanel" class="controls-panel">
+        <div class="controls-head">
+          <h3>Bot &amp; Media Controls</h3>
+          <button id="closeControlsBtn" class="icon-btn mobile-only" type="button">&times;</button>
+        </div>
+
+        <div class="tabs">
+          <button class="tab-btn active" data-tab="presenceTab" type="button">Status</button>
+          <button class="tab-btn" data-tab="musicTab" type="button">Music VC</button>
+          <button class="tab-btn" data-tab="autoReplyTab" type="button">Reply</button>
+          <button class="tab-btn" data-tab="videoTab" type="button">Video</button>
+          <button class="tab-btn" data-tab="commandsTab" type="button">Cmds</button>
+        </div>
+
+        <!-- Presence & Streaming -->
+        <section id="presenceTab" class="tab-body active">
+          <form id="presenceForm" class="stack">
+            <label class="field-label">Online Status</label>
+            <select id="presenceStatus">
+              <option value="online">Online</option>
+              <option value="idle">Idle</option>
+              <option value="dnd">Do Not Disturb</option>
+              <option value="invisible">Invisible</option>
+            </select>
+
+            <label class="field-label">Activity Type</label>
+            <select id="activityType">
+              <option value="0">Playing</option>
+              <option value="1">Streaming (Purple Badge)</option>
+              <option value="2">Listening to</option>
+              <option value="3">Watching</option>
+              <option value="5">Competing in</option>
+            </select>
+
+            <label class="field-label">Activity / Stream Title</label>
+            <input id="activityName" type="text" placeholder="e.g. Solo Leveling / Live Stream" />
+
+            <div id="streamUrlGroup" class="stack hidden">
+              <label class="field-label">Stream URL (Twitch or YouTube)</label>
+              <input id="streamUrl" type="url" placeholder="https://twitch.tv/yourchannel" />
+            </div>
+
+            <div id="presenceMsg" class="status-text hidden"></div>
+            <button type="submit" class="btn primary full">Update Bot Status</button>
+          </form>
+        </section>
+
+        <!-- Discord Voice Channel Music Controller -->
+        <section id="musicTab" class="tab-body">
+          <div class="stack">
+            <div id="voiceSupportBanner" class="warn-banner hidden">
+              Voice streaming needs the Cloud/Docker deployment (Render / Hugging Face). Local Windows mode handles chat, embeds &amp; status.
+            </div>
+            <label class="field-label" for="voiceChannelSelect">Voice Channel</label>
+            <select id="voiceChannelSelect"></select>
+            <div class="nav-actions">
+              <button id="joinVcBtn" class="btn primary mini" type="button">Join VC</button>
+              <button id="leaveVcBtn" class="btn secondary mini" type="button">Leave VC</button>
+            </div>
+            <div id="vcStatusText" class="muted small-text">Not connected to a voice channel</div>
+
+            <label class="field-label" for="songUrlInput">Play Audio Stream URL (MP3/OGG/Radio)</label>
+            <div class="dm-opener">
+              <input id="songUrlInput" type="url" placeholder="https://.../song.mp3" />
+              <button id="playSongUrlBtn" class="btn primary mini" type="button">Play</button>
+            </div>
+
+            <label class="field-label" for="songFileInput">Or Upload Audio File (MP3/WAV/OGG)</label>
+            <input id="songFileInput" type="file" accept="audio/*" />
+
+            <div class="nav-actions">
+              <button id="vcPauseBtn" class="btn secondary mini" type="button">Pause</button>
+              <button id="vcResumeBtn" class="btn secondary mini" type="button">Resume</button>
+              <button id="vcSkipBtn" class="btn secondary mini" type="button">Skip</button>
+              <button id="vcStopBtn" class="btn secondary mini" type="button">Stop</button>
+            </div>
+
+            <label class="field-label" for="vcVolumeInput">Volume Boost (<span id="vcVolumeVal">100%</span>)</label>
+            <input id="vcVolumeInput" type="range" min="0" max="300" value="100" />
+
+            <div class="section-label">Now Playing &amp; Queue</div>
+            <div id="vcQueueList" class="rules-list"></div>
+          </div>
+        </section>
+
+        <!-- Auto-Reply Rules -->
+        <section id="autoReplyTab" class="tab-body">
+          <p class="muted small-text">When any user sends a matching message, the connected bot replies automatically.</p>
+          <form id="addRuleForm" class="stack">
+            <input id="ruleTriggerInput" type="text" placeholder="Trigger (e.g. !ping)" required />
+            <select id="ruleMatchSelect">
+              <option value="startsWith">Starts with</option>
+              <option value="exact">Exact match</option>
+              <option value="contains">Contains</option>
+            </select>
+            <input id="ruleResponseInput" type="text" placeholder="Bot reply text..." required />
+            <button type="submit" class="btn primary full">Add Auto-Reply Rule</button>
+          </form>
+          <div id="rulesList" class="rules-list"></div>
+        </section>
+
+        <!-- Video Clip Player -->
+        <section id="videoTab" class="tab-body">
+          <div class="stack">
+            <p class="muted small-text">Play any local video clip (.mp4/.webm) or video link right inside the panel, or set it as your live animated background.</p>
+            <label class="field-label" for="videoFileInput">Choose Local Video Clip</label>
+            <input id="videoFileInput" type="file" accept="video/*" />
+            <label class="field-label" for="videoUrlInput">Or Direct Video / YouTube Link</label>
+            <div class="dm-opener">
+              <input id="videoUrlInput" type="url" placeholder="https://.../clip.mp4 or YouTube URL" />
+              <button id="loadVideoUrlBtn" class="btn primary mini" type="button">Play</button>
+            </div>
+
+            <div class="video-box">
+              <video id="clipPlayer" class="clip-player hidden" controls playsinline loop></video>
+              <iframe id="ytPlayer" class="clip-player hidden" allow="autoplay; encrypted-media" allowfullscreen></iframe>
+              <div id="videoPlaceholder" class="video-placeholder">Pick a local video file or paste a clip URL above</div>
+            </div>
+
+            <label class="checkbox-row">
+              <input id="bgVideoToggle" type="checkbox" />
+              <span>Use clip as live animated background (local/MP4)</span>
+            </label>
+          </div>
+        </section>
+
+        <!-- Slash Commands Inspector -->
+        <section id="commandsTab" class="tab-body">
+          <div class="stack">
+            <button id="loadCommandsBtn" class="btn secondary full" type="button">Load Global Slash Commands</button>
+            <div id="commandsList" class="rules-list"></div>
+          </div>
+        </section>
+      </aside>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/app.js"></script>
+</body>
+</html>
