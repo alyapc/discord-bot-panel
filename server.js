@@ -5,7 +5,7 @@ const https = require("https");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { spawn, execFile } = require("child_process");
+const { spawn, execFile, execFileSync } = require("child_process");
 const WebSocket = require("ws");
 
 let Voice = null;
@@ -13,6 +13,13 @@ try {
   Voice = require("@discordjs/voice");
 } catch (_) {
   Voice = null;
+}
+
+let ytDlpVersion = "";
+try {
+  ytDlpVersion = execFileSync("yt-dlp", ["--version"], { encoding: "utf8", timeout: 4000 }).trim();
+} catch (_) {
+  ytDlpVersion = "";
 }
 
 const PORT = Number(process.env.PORT || 4848);
@@ -267,27 +274,63 @@ function isYouTubeUrl(url) {
   return /^https?:\/\/(?:www\.|m\.|music\.)?(?:youtube\.com|youtu\.be)\//i.test(url || "");
 }
 
+function extractYtDlpError(err, stderr) {
+  if (err && (err.killed || err.signal === "SIGTERM")) {
+    return "YouTube lookup timed out (35s). Try again or upload an MP3.";
+  }
+  const rawLines = String(stderr || "")
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const errLine = rawLines.find((l) => /\bERROR:/i.test(l));
+  if (errLine) return errLine.slice(0, 240);
+  if (rawLines.length > 0) return rawLines[rawLines.length - 1].slice(0, 240);
+  const msg = String((err && err.message) || "yt-dlp failed").trim();
+  return msg.replace(/^Command failed:\s*yt-dlp[^\n]*\n?/i, "").trim().slice(0, 240) || "yt-dlp failed";
+}
+
 function resolveYouTubeStream(url) {
   return new Promise((resolve, reject) => {
     execFile(
       "yt-dlp",
-      ["--no-playlist", "--no-warnings", "-f", "bestaudio/best", "--print", "title", "--print", "url", url],
-      { timeout: 15000, maxBuffer: 1024 * 1024 },
+      [
+        "--force-ipv4",
+        "--no-playlist",
+        "--js-runtimes", "node:" + process.execPath,
+        "-f", "bestaudio[ext=webm]/bestaudio[ext=m4a]/bestaudio/best",
+        "--dump-single-json",
+        url
+      ],
+      { timeout: 35000, maxBuffer: 4 * 1024 * 1024 },
       (err, stdout, stderr) => {
         if (err) {
-          const msg = (stderr || err.message || "yt-dlp failed").trim();
-          reject(new Error(msg.split(/\r?\n/)[0].slice(0, 220)));
+          reject(new Error(extractYtDlpError(err, stderr)));
           return;
         }
-        const lines = String(stdout || "").trim().split(/\r?\n/).filter(Boolean);
-        if (lines.length < 2) {
-          reject(new Error("Could not extract playable audio stream from YouTube link."));
-          return;
+        try {
+          const jsonLine = String(stdout || "")
+            .trim()
+            .split(/\r?\n/)
+            .reverse()
+            .find((l) => l.trim().startsWith("{"));
+          const info = JSON.parse(jsonLine || String(stdout || "{}"));
+          const streamUrl =
+            info.url ||
+            (Array.isArray(info.requested_downloads) && info.requested_downloads[0] && info.requested_downloads[0].url) ||
+            (Array.isArray(info.requested_formats) && info.requested_formats[0] && info.requested_formats[0].url) ||
+            "";
+          if (!streamUrl) {
+            reject(new Error("Could not extract playable audio stream from YouTube link."));
+            return;
+          }
+          resolve({
+            title: String(info.title || "YouTube Audio").slice(0, 120),
+            streamUrl,
+            httpHeaders: info.http_headers || null
+          });
+        } catch (parseErr) {
+          reject(new Error("YouTube metadata parse failed: " + parseErr.message.slice(0, 140)));
         }
-        resolve({
-          title: lines[0].slice(0, 120),
-          streamUrl: lines[lines.length - 1]
-        });
       }
     );
   });
@@ -306,12 +349,14 @@ async function playNextInQueue(bot) {
   killFfmpeg(bot);
 
   let inputSource = track.source;
+  let inputHeaders = null;
   if (track.isYouTube) {
     try {
       const resolved = await resolveYouTubeStream(track.source);
       if (!bot.voice.connection || bot.voice.currentTrack !== track) return;
       track.title = resolved.title || track.title;
       inputSource = resolved.streamUrl;
+      inputHeaders = resolved.httpHeaders || null;
     } catch (err) {
       bot.lastError = "YouTube stream error: " + err.message;
       bot.voice.currentTrack = null;
@@ -325,6 +370,13 @@ async function playNextInQueue(bot) {
   const args = [];
   if (isHttp) {
     args.push("-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5");
+    if (inputHeaders && typeof inputHeaders === "object") {
+      const hdrLines = Object.entries(inputHeaders)
+        .filter(([k, v]) => k && v != null && !/[\r\n]/.test(String(k) + String(v)))
+        .map(([k, v]) => `${k}: ${v}\r\n`)
+        .join("");
+      if (hdrLines) args.push("-headers", hdrLines);
+    }
   }
   args.push(
     "-i", inputSource,
@@ -595,6 +647,7 @@ const server = http.createServer(async (req, res) => {
         authRequired: Boolean(PANEL_PASSWORD),
         authenticated: isAuthorized(req),
         voiceSupported: Boolean(Voice),
+        ytDlpVersion: ytDlpVersion || null,
         botCount: bots.size,
         time: new Date().toISOString()
       });
