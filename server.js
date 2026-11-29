@@ -5,7 +5,7 @@ const https = require("https");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { spawn } = require("child_process");
+const { spawn, execFile } = require("child_process");
 const WebSocket = require("ws");
 
 let Voice = null;
@@ -137,8 +137,18 @@ function buildPresencePayload(p) {
   };
 }
 
+function normalizeStreamUrl(url) {
+  let u = String(url || "").trim();
+  if (!u) return "";
+  if (!/^https?:\/\//i.test(u)) u = "https://" + u;
+  const ytShort = u.match(/^https?:\/\/youtu\.be\/([a-zA-Z0-9_-]+)/i);
+  if (ytShort) u = "https://www.youtube.com/watch?v=" + ytShort[1];
+  return u;
+}
+
 function isValidStreamUrl(url) {
-  return /^https:\/\/(www\.)?(twitch\.tv|youtube\.com)\//i.test(url || "");
+  const u = normalizeStreamUrl(url);
+  return /^https:\/\/(www\.|m\.)?(twitch\.tv|youtube\.com)\//i.test(u);
 }
 
 function pushBotEvent(bot, type, data) {
@@ -253,7 +263,37 @@ function ensureAudioPlayer(bot) {
   return player;
 }
 
-function playNextInQueue(bot) {
+function isYouTubeUrl(url) {
+  return /^https?:\/\/(?:www\.|m\.|music\.)?(?:youtube\.com|youtu\.be)\//i.test(url || "");
+}
+
+function resolveYouTubeStream(url) {
+  return new Promise((resolve, reject) => {
+    execFile(
+      "yt-dlp",
+      ["--no-playlist", "--no-warnings", "-f", "bestaudio/best", "--print", "title", "--print", "url", url],
+      { timeout: 15000, maxBuffer: 1024 * 1024 },
+      (err, stdout, stderr) => {
+        if (err) {
+          const msg = (stderr || err.message || "yt-dlp failed").trim();
+          reject(new Error(msg.split(/\r?\n/)[0].slice(0, 220)));
+          return;
+        }
+        const lines = String(stdout || "").trim().split(/\r?\n/).filter(Boolean);
+        if (lines.length < 2) {
+          reject(new Error("Could not extract playable audio stream from YouTube link."));
+          return;
+        }
+        resolve({
+          title: lines[0].slice(0, 120),
+          streamUrl: lines[lines.length - 1]
+        });
+      }
+    );
+  });
+}
+
+async function playNextInQueue(bot) {
   if (!Voice || !bot.voice.connection) return;
   if (bot.voice.queue.length === 0) {
     bot.voice.playerState = "idle";
@@ -262,14 +302,40 @@ function playNextInQueue(bot) {
 
   const track = bot.voice.queue.shift();
   bot.voice.currentTrack = track;
+  bot.voice.playerState = "loading";
   killFfmpeg(bot);
 
-  const isHttp = /^https?:\/\//i.test(track.source);
+  let inputSource = track.source;
+  if (track.isYouTube) {
+    try {
+      const resolved = await resolveYouTubeStream(track.source);
+      if (!bot.voice.connection || bot.voice.currentTrack !== track) return;
+      track.title = resolved.title || track.title;
+      inputSource = resolved.streamUrl;
+    } catch (err) {
+      bot.lastError = "YouTube stream error: " + err.message;
+      bot.voice.currentTrack = null;
+      bot.voice.playerState = "idle";
+      playNextInQueue(bot);
+      return;
+    }
+  }
+
+  const isHttp = /^https?:\/\//i.test(inputSource);
   const args = [];
   if (isHttp) {
     args.push("-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5");
   }
-  args.push("-i", track.source, "-analyzeduration", "0", "-loglevel", "error", "-f", "s16le", "-ar", "48000", "-ac", "2", "pipe:1");
+  args.push(
+    "-i", inputSource,
+    "-analyzeduration", "0",
+    "-loglevel", "error",
+    "-af", "acompressor=threshold=-14dB:ratio=3:attack=5:release=50:makeup=4dB,volume=1.4",
+    "-f", "s16le",
+    "-ar", "48000",
+    "-ac", "2",
+    "pipe:1"
+  );
 
   const ff = spawn("ffmpeg", args, { stdio: ["ignore", "pipe", "pipe"] });
   bot.voice.ffmpeg = ff;
@@ -311,6 +377,80 @@ function disconnectVoice(bot) {
   bot.voice.guildId = "";
   bot.voice.channelId = "";
   bot.voice.channelName = "";
+}
+
+async function resolveVoiceTarget(bot, inputId, hintGuildId) {
+  let targetGuildId = SNOWFLAKE_RE.test(hintGuildId || "") ? hintGuildId : "";
+  let targetChannelId = SNOWFLAKE_RE.test(inputId || "") ? inputId : "";
+  let targetName = targetChannelId;
+
+  if (!targetChannelId) throw new Error("Valid Voice Channel ID or Server ID is required.");
+
+  const chRes = await callDiscord(bot.token, "GET", `/channels/${targetChannelId}`);
+  if (chRes.ok) {
+    const chObj = JSON.parse(chRes.body || "{}");
+    if (chObj.guild_id) targetGuildId = chObj.guild_id;
+    if (chObj.name) targetName = chObj.name;
+  } else {
+    // Fallback: treat inputId as a Server (Guild) ID and pick its first voice channel
+    const gChRes = await callDiscord(bot.token, "GET", `/guilds/${targetChannelId}/channels`);
+    if (gChRes.ok) {
+      const list = JSON.parse(gChRes.body || "[]");
+      const vc = (Array.isArray(list) ? list : [])
+        .filter((c) => c.type === 2 || c.type === 13)
+        .sort((a, b) => (a.position || 0) - (b.position || 0))[0];
+      if (!vc) throw new Error("No voice channel found in server " + targetChannelId);
+      targetGuildId = targetChannelId;
+      targetChannelId = vc.id;
+      targetName = vc.name || vc.id;
+    }
+  }
+
+  if (!SNOWFLAKE_RE.test(targetGuildId)) {
+    throw new Error("Could not resolve server for channel " + targetChannelId);
+  }
+  return { guildId: targetGuildId, channelId: targetChannelId, channelName: targetName };
+}
+
+async function joinBotToVoice(bot, guildId, channelId, channelName) {
+  if (!Voice) throw new Error("Voice dependencies not installed on this server.");
+  if (!bot.ws || bot.ws.readyState !== WebSocket.OPEN) {
+    throw new Error("Bot Gateway is not connected yet.");
+  }
+  const target = await resolveVoiceTarget(bot, channelId, guildId);
+  const finalName = channelName && channelName !== target.channelId ? channelName : target.channelName;
+
+  disconnectVoice(bot);
+  const conn = Voice.joinVoiceChannel({
+    channelId: target.channelId,
+    guildId: target.guildId,
+    adapterCreator: createGatewayAdapter(bot, target.guildId),
+    selfDeaf: true
+  });
+  bot.voice.connection = conn;
+  bot.voice.guildId = target.guildId;
+  bot.voice.channelId = target.channelId;
+  bot.voice.channelName = finalName;
+  await Voice.entersState(conn, Voice.VoiceConnectionStatus.Ready, 15000);
+  return voiceSummary(bot);
+}
+
+function applyBotPresence(bot, body) {
+  const status = ["online", "idle", "dnd", "invisible"].includes(body.status) ? body.status : "online";
+  const activityType = Number(body.activityType || 0);
+  const activityName = String(body.activityName || "").trim();
+  let streamUrl = normalizeStreamUrl(body.streamUrl || "");
+  if (activityType === 1 && !isValidStreamUrl(streamUrl)) {
+    throw new Error("Streaming status requires a valid Twitch or YouTube URL (e.g. https://twitch.tv/name).");
+  }
+  if (activityType !== 1) streamUrl = "";
+  bot.presence = { status, activityType, activityName, streamUrl };
+  let sentLive = false;
+  if (bot.ws && bot.ws.readyState === WebSocket.OPEN) {
+    bot.ws.send(JSON.stringify({ op: 3, d: buildPresencePayload(bot.presence) }));
+    sentLive = true;
+  }
+  return { sentLive, presence: bot.presence };
 }
 
 async function processAutoReply(bot, msg) {
@@ -520,7 +660,7 @@ const server = http.createServer(async (req, res) => {
           channelId: "",
           channelName: "",
           playerState: "idle",
-          volume: 1.0,
+          volume: 1.5,
           currentTrack: null,
           queue: []
         },
@@ -530,6 +670,63 @@ const server = http.createServer(async (req, res) => {
       bots.set(bot.id, bot);
       startGateway(bot);
       sendJson(res, 200, { ok: true, bot: botSummary(bot) });
+      return;
+    }
+
+    if (pathname === "/api/bots/presence-all" && req.method === "POST") {
+      const body = JSON.parse((await readBody(req)) || "{}");
+      const allBots = Array.from(bots.values());
+      const updated = [];
+      for (const b of allBots) {
+        const info = applyBotPresence(b, body);
+        updated.push({ id: b.id, username: b.username, sentLive: info.sentLive });
+      }
+      sendJson(res, 200, { ok: true, updated });
+      return;
+    }
+
+    if (pathname === "/api/bots/voice/join-all" && req.method === "POST") {
+      if (!Voice) {
+        sendJson(res, 501, { error: "Voice audio streaming is enabled in the Docker/cloud deployment." });
+        return;
+      }
+      const body = JSON.parse((await readBody(req)) || "{}");
+      const targetId = String(body.channelId || "").trim();
+      const hintGuildId = String(body.guildId || "").trim();
+      const channelName = String(body.channelName || "").trim();
+      if (!SNOWFLAKE_RE.test(targetId)) {
+        sendJson(res, 400, { error: "Enter a valid Voice Channel ID or Server ID." });
+        return;
+      }
+      const allBots = Array.from(bots.values());
+      const results = await Promise.all(allBots.map(async (b) => {
+        try {
+          const v = await joinBotToVoice(b, hintGuildId, targetId, channelName);
+          return { id: b.id, username: b.username, ok: true, channelName: v.channelName };
+        } catch (err) {
+          return { id: b.id, username: b.username, ok: false, error: err.message };
+        }
+      }));
+      sendJson(res, 200, { ok: true, results });
+      return;
+    }
+
+    if (pathname === "/api/bots/voice/leave-all" && req.method === "POST") {
+      for (const b of bots.values()) disconnectVoice(b);
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+
+    if (pathname === "/api/bots/voice/volume-all" && req.method === "POST") {
+      const body = JSON.parse((await readBody(req)) || "{}");
+      const vol = Math.max(0, Math.min(5, Number(body.volume != null ? body.volume : 1.5)));
+      for (const b of bots.values()) {
+        b.voice.volume = vol;
+        if (b.voice.resource && b.voice.resource.volume) {
+          b.voice.resource.volume.setVolume(vol);
+        }
+      }
+      sendJson(res, 200, { ok: true, volume: vol });
       return;
     }
 
@@ -567,21 +764,8 @@ const server = http.createServer(async (req, res) => {
 
     if (parts.length === 4 && parts[3] === "presence" && req.method === "POST") {
       const body = JSON.parse((await readBody(req)) || "{}");
-      const status = ["online", "idle", "dnd", "invisible"].includes(body.status) ? body.status : "online";
-      const activityType = Number(body.activityType || 0);
-      const activityName = String(body.activityName || "").trim();
-      const streamUrl = String(body.streamUrl || "").trim();
-      if (activityType == 1 && !isValidStreamUrl(streamUrl)) {
-        sendJson(res, 400, { error: "Streaming status requires a valid Twitch or YouTube URL." });
-        return;
-      }
-      bot.presence = { status, activityType, activityName, streamUrl };
-      let sentLive = false;
-      if (bot.ws && bot.ws.readyState === WebSocket.OPEN) {
-        bot.ws.send(JSON.stringify({ op: 3, d: buildPresencePayload(bot.presence) }));
-        sentLive = true;
-      }
-      sendJson(res, 200, { ok: true, sentLive, presence: bot.presence });
+      const resPresence = applyBotPresence(bot, body);
+      sendJson(res, 200, { ok: true, sentLive: resPresence.sentLive, presence: resPresence.presence });
       return;
     }
 
@@ -615,28 +799,9 @@ const server = http.createServer(async (req, res) => {
         const body = JSON.parse((await readBody(req)) || "{}");
         const guildId = String(body.guildId || "");
         const channelId = String(body.channelId || "");
-        const channelName = String(body.channelName || channelId);
-        if (!SNOWFLAKE_RE.test(guildId) || !SNOWFLAKE_RE.test(channelId)) {
-          sendJson(res, 400, { error: "Valid guildId and channelId are required." });
-          return;
-        }
-        if (bot.ws == null || bot.ws.readyState !== WebSocket.OPEN) {
-          sendJson(res, 400, { error: "Bot Gateway is not connected yet." });
-          return;
-        }
-        disconnectVoice(bot);
-        const conn = Voice.joinVoiceChannel({
-          channelId,
-          guildId,
-          adapterCreator: createGatewayAdapter(bot, guildId),
-          selfDeaf: true
-        });
-        bot.voice.connection = conn;
-        bot.voice.guildId = guildId;
-        bot.voice.channelId = channelId;
-        bot.voice.channelName = channelName;
-        await Voice.entersState(conn, Voice.VoiceConnectionStatus.Ready, 15000);
-        sendJson(res, 200, { ok: true, voice: voiceSummary(bot) });
+        const channelName = String(body.channelName || "");
+        const voice = await joinBotToVoice(bot, guildId, channelId, channelName);
+        sendJson(res, 200, { ok: true, voice });
         return;
       }
       if (action === "leave" && req.method === "POST") {
@@ -651,12 +816,14 @@ const server = http.createServer(async (req, res) => {
         }
         const body = JSON.parse((await readBody(req)) || "{}");
         const url = String(body.url || "").trim();
-        const title = String(body.title || url).trim().slice(0, 120);
+        const yt = isYouTubeUrl(url);
+        const title = String(body.title || (yt ? "YouTube Audio..." : url)).trim().slice(0, 120);
         if (!/^https?:\/\//i.test(url)) {
-          sendJson(res, 400, { error: "Provide a valid http/https direct audio stream URL (e.g. MP3/OGG/radio stream), or upload an audio file." });
+          sendJson(res, 400, { error: "Provide a valid http/https YouTube or direct audio stream URL, or upload an audio file." });
           return;
         }
-        bot.voice.queue.push({ title, source: url, isFile: false });
+        bot.lastError = "";
+        bot.voice.queue.push({ title, source: url, isFile: false, isYouTube: yt });
         if (!bot.voice.currentTrack) playNextInQueue(bot);
         sendJson(res, 200, { ok: true, voice: voiceSummary(bot) });
         return;
@@ -671,10 +838,13 @@ const server = http.createServer(async (req, res) => {
           sendJson(res, 400, { error: "Empty audio file." });
           return;
         }
-        const rawName = String(req.headers["x-file-name"] || "uploaded-audio.mp3").replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 80);
+        let decodedHeader = String(req.headers["x-file-name"] || "uploaded-audio.mp3");
+        try { decodedHeader = decodeURIComponent(decodedHeader); } catch (_) {}
+        const rawName = decodedHeader.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 80) || "uploaded-audio.mp3";
         const tmpFile = path.join(os.tmpdir(), `dbp_${bot.id}_${Date.now()}_${rawName}`);
         fs.writeFileSync(tmpFile, rawBuf);
-        bot.voice.queue.push({ title: rawName, source: tmpFile, isFile: true });
+        bot.lastError = "";
+        bot.voice.queue.push({ title: decodedHeader.slice(0, 80), source: tmpFile, isFile: true, isYouTube: false });
         if (!bot.voice.currentTrack) playNextInQueue(bot);
         sendJson(res, 200, { ok: true, voice: voiceSummary(bot) });
         return;
@@ -691,7 +861,7 @@ const server = http.createServer(async (req, res) => {
           bot.voice.queue = [];
           if (player) player.stop(true);
         } else if (cmd === "volume") {
-          const vol = Math.max(0, Math.min(3, Number(body.volume != null ? body.volume : 1.0)));
+          const vol = Math.max(0, Math.min(5, Number(body.volume != null ? body.volume : 1.5)));
           bot.voice.volume = vol;
           if (bot.voice.resource && bot.voice.resource.volume) {
             bot.voice.resource.volume.setVolume(vol);
