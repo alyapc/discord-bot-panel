@@ -339,7 +339,7 @@
     if (banner) banner.classList.toggle("hidden", state.voiceSupported);
     const errEl = el("vcErrorBanner");
     if (errEl) {
-      if (lastError && /ffmpeg|youtube|audio|voice/i.test(lastError)) {
+      if (lastError && /ffmpeg|youtube|audio|voice|gateway|channel|server|join|403|forbidden/i.test(lastError)) {
         errEl.textContent = lastError;
         errEl.classList.remove("hidden");
       } else {
@@ -1029,6 +1029,9 @@
         const chName = vcSel && vcSel.value === vcId && vcSel.options[vcSel.selectedIndex]
           ? vcSel.options[vcSel.selectedIndex].textContent
           : vcId;
+        const btn = el("joinAllVcBtn");
+        btn.disabled = true;
+        btn.textContent = "Joining...";
         try {
           const res = await api("/api/bots/voice/join-all", {
             method: "POST",
@@ -1038,14 +1041,20 @@
           const results = Array.isArray(res.results) ? res.results : [];
           const okCount = results.filter(function (r) { return r.ok; }).length;
           const failList = results.filter(function (r) { return !r.ok; });
+          const failSummary = failList.slice(0, 3).map(function (r) { return r.username + ": " + r.error; }).join(" | ");
+          const errBannerMsg = failList.length > 0 ? "Voice join issue (" + failList.length + "): " + failSummary : "";
           const active = getActiveBot();
-          renderVoiceStatus(active ? active.voice : null, failList[0] ? failList[0].error : "");
+          renderVoiceStatus(active ? active.voice : null, errBannerMsg);
           if (failList.length > 0 && okCount === 0) {
             showToast("Join All failed: " + (failList[0].error || "Check VC ID / bot server invite"));
           } else {
             showToast("Joined " + okCount + " / " + results.length + " bots to VC!");
           }
         } catch (err) { showToast("Join All error: " + err.message); }
+        finally {
+          btn.disabled = false;
+          btn.textContent = "Join All Bots";
+        }
       });
     }
 
