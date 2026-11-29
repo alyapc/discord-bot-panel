@@ -495,26 +495,53 @@ async function resolveVoiceTarget(bot, inputId, hintGuildId) {
   return { guildId: targetGuildId, channelId: targetChannelId, channelName: targetName };
 }
 
-async function joinBotToVoice(bot, guildId, channelId, channelName) {
+async function joinBotToVoice(bot, guildId, channelId, channelName, preResolvedTarget = null) {
   if (!Voice) throw new Error("Voice dependencies not installed on this server.");
+  const waitStart = Date.now();
+  while ((!bot.ws || bot.ws.readyState !== WebSocket.OPEN || bot.gatewayState === "connecting") && Date.now() - waitStart < 6000) {
+    await new Promise((r) => setTimeout(r, 200));
+  }
   if (!bot.ws || bot.ws.readyState !== WebSocket.OPEN) {
     throw new Error("Bot Gateway is not connected yet.");
   }
-  const target = await resolveVoiceTarget(bot, channelId, guildId);
+  const target = preResolvedTarget || (await resolveVoiceTarget(bot, channelId, guildId));
   const finalName = channelName && channelName !== target.channelId ? channelName : target.channelName;
 
   disconnectVoice(bot);
+  const stale = Voice.getVoiceConnection(target.guildId, bot.id);
+  if (stale) {
+    try { stale.destroy(); } catch (_) {}
+  }
+
   const conn = Voice.joinVoiceChannel({
     channelId: target.channelId,
     guildId: target.guildId,
     adapterCreator: createGatewayAdapter(bot, target.guildId),
+    group: bot.id,
     selfDeaf: true
+  });
+  conn.on("error", (err) => {
+    bot.lastError = "Voice connection error: " + (err && err.message ? err.message : "unknown");
+  });
+  conn.on(Voice.VoiceConnectionStatus.Destroyed, () => {
+    if (bot.voice.connection === conn) {
+      bot.voice.connection = null;
+      bot.voice.guildId = "";
+      bot.voice.channelId = "";
+      bot.voice.channelName = "";
+      bot.voice.playerState = "idle";
+    }
   });
   bot.voice.connection = conn;
   bot.voice.guildId = target.guildId;
   bot.voice.channelId = target.channelId;
   bot.voice.channelName = finalName;
-  await Voice.entersState(conn, Voice.VoiceConnectionStatus.Ready, 15000);
+  try {
+    await Voice.entersState(conn, Voice.VoiceConnectionStatus.Ready, 20000);
+  } catch (err) {
+    disconnectVoice(bot);
+    throw err;
+  }
   return voiceSummary(bot);
 }
 
@@ -608,7 +635,9 @@ function startGateway(bot) {
         processAutoReply(bot, payload.d);
       } else if (payload.t === "VOICE_STATE_UPDATE" && payload.d.guild_id) {
         const adapter = bot.voiceAdapters.get(payload.d.guild_id);
-        if (adapter) adapter.onVoiceStateUpdate(payload.d);
+        if (adapter && (!payload.d.user_id || payload.d.user_id === bot.id)) {
+          adapter.onVoiceStateUpdate(payload.d);
+        }
       } else if (payload.t === "VOICE_SERVER_UPDATE" && payload.d.guild_id) {
         const adapter = bot.voiceAdapters.get(payload.d.guild_id);
         if (adapter) adapter.onVoiceServerUpdate(payload.d);
@@ -784,9 +813,17 @@ const server = http.createServer(async (req, res) => {
         return;
       }
       const allBots = Array.from(bots.values());
-      const results = await Promise.all(allBots.map(async (b) => {
+      let sharedTarget = null;
+      for (const b of allBots) {
         try {
-          const v = await joinBotToVoice(b, hintGuildId, targetId, channelName);
+          sharedTarget = await resolveVoiceTarget(b, targetId, hintGuildId);
+          break;
+        } catch (_) {}
+      }
+      const results = await Promise.all(allBots.map(async (b, idx) => {
+        if (idx > 0) await new Promise((r) => setTimeout(r, idx * 150));
+        try {
+          const v = await joinBotToVoice(b, hintGuildId, targetId, channelName, sharedTarget);
           return { id: b.id, username: b.username, ok: true, channelName: v.channelName };
         } catch (err) {
           return { id: b.id, username: b.username, ok: false, error: err.message };
