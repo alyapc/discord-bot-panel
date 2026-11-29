@@ -71,28 +71,16 @@ html, body {
   font-size: 14px;
 }
 
-html[data-theme="solo"] body {
-  cursor: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'><path d='M2 2 L17 9 L14 14 L24 24 L22 26 L12 16 L9 19 Z' fill='%2338bdf8' stroke='%237c3aed' stroke-width='1.5' stroke-linejoin='round'/><path d='M2 2 L14 14' stroke='%23ffffff' stroke-width='1.3'/><path d='M11 17 L17 11' stroke='%23a855f7' stroke-width='2.4' stroke-linecap='round'/><circle cx='25' cy='25' r='2' fill='%2338bdf8'/></svg>") 2 2, auto;
+html[data-theme="solo"],
+html[data-theme="solo"] body,
+html[data-theme="solo"] * {
+  cursor: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzMiIgaGVpZ2h0PSIzMiIgdmlld0JveD0iMCAwIDMyIDMyIj48ZGVmcz48bGluZWFyR3JhZGllbnQgaWQ9ImciIHgxPSIwIiB5MT0iMCIgeDI9IjEiIHkyPSIxIj48c3RvcCBvZmZzZXQ9IjAlIiBzdG9wLWNvbG9yPSIjZTBmMmZlIi8+PHN0b3Agb2Zmc2V0PSI0NSUiIHN0b3AtY29sb3I9IiMzOGJkZjgiLz48c3RvcCBvZmZzZXQ9IjEwMCUiIHN0b3AtY29sb3I9IiM3YzNhZWQiLz48L2xpbmVhckdyYWRpZW50PjwvZGVmcz48cGF0aCBkPSJNMiAyIEwxOSAxMCBMMTQgMTUgTDI1IDI2IEwyMiAyOSBMMTEgMTggTDYgMjMgWiIgZmlsbD0idXJsKCNnKSIgc3Ryb2tlPSIjMGYxNzJhIiBzdHJva2Utd2lkdGg9IjEuMyIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPjxwYXRoIGQ9Ik0yIDIgTDE0IDE0IiBzdHJva2U9IiNmZmZmZmYiIHN0cm9rZS13aWR0aD0iMS41IiBzdHJva2UtbGluZWNhcD0icm91bmQiLz48cGF0aCBkPSJNOSAxOSBMMTcgMTEiIHN0cm9rZT0iI2MwODRmYyIgc3Ryb2tlLXdpZHRoPSIyLjgiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjxjaXJjbGUgY3g9IjI0IiBjeT0iMjciIHI9IjIuMiIgZmlsbD0iIzM4YmRmOCIvPjwvc3ZnPg==") 2 2, auto !important;
 }
 
-html[data-theme="solo"] button,
-html[data-theme="solo"] a,
-html[data-theme="solo"] select,
-html[data-theme="solo"] input[type="checkbox"],
-html[data-theme="solo"] input[type="range"] {
-  cursor: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'><path d='M2 2 L18 8 L15 14 L26 24 L23 27 L13 16 L8 19 Z' fill='%23c084fc' stroke='%2338bdf8' stroke-width='1.5' stroke-linejoin='round'/><path d='M2 2 L14 14' stroke='%23ffffff' stroke-width='1.4'/><path d='M11 17 L17 11' stroke='%237c3aed' stroke-width='2.6' stroke-linecap='round'/></svg>") 2 2, pointer;
-}
-
-html[data-theme="jjk"] body {
-  cursor: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'><path d='M2 2 L16 8 L14 14 L25 25 L23 27 L12 16 L8 19 Z' fill='%23e11d48' stroke='%231e0b16' stroke-width='1.5' stroke-linejoin='round'/><path d='M2 2 L14 14' stroke='%23fff1f5' stroke-width='1.3'/><path d='M11 17 L17 11' stroke='%23a855f7' stroke-width='2.4' stroke-linecap='round'/><circle cx='25' cy='25' r='2' fill='%23fb7185'/></svg>") 2 2, auto;
-}
-
-html[data-theme="jjk"] button,
-html[data-theme="jjk"] a,
-html[data-theme="jjk"] select,
-html[data-theme="jjk"] input[type="checkbox"],
-html[data-theme="jjk"] input[type="range"] {
-  cursor: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'><path d='M2 2 L18 8 L15 14 L26 24 L23 27 L13 16 L8 19 Z' fill='%23fb7185' stroke='%23a855f7' stroke-width='1.5' stroke-linejoin='round'/><path d='M2 2 L14 14' stroke='%23ffffff' stroke-width='1.4'/><path d='M11 17 L17 11' stroke='%23e11d48' stroke-width='2.6' stroke-linecap='round'/></svg>") 2 2, pointer;
+html[data-theme="jjk"],
+html[data-theme="jjk"] body,
+html[data-theme="jjk"] * {
+  cursor: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzMiIgaGVpZ2h0PSIzMiIgdmlld0JveD0iMCAwIDMyIDMyIj48ZGVmcz48bGluZWFyR3JhZGllbnQgaWQ9ImcyIiB4MT0iMCIgeTE9IjAiIHgyPSIxIiB5Mj0iMSI+PHN0b3Agb2Zmc2V0PSIwJSIgc3RvcC1jb2xvcj0iI2ZmZTRlNiIvPjxzdG9wIG9mZnNldD0iNDUlIiBzdG9wLWNvbG9yPSIjZjQzZjVlIi8+PHN0b3Agb2Zmc2V0PSIxMDAlIiBzdG9wLWNvbG9yPSIjOTMzM2VhIi8+PC9saW5lYXJHcmFkaWVudD48L2RlZnM+PHBhdGggZD0iTTIgMiBMMTkgMTAgTDE0IDE1IEwyNSAyNiBMMjIgMjkgTDExIDE4IEw2IDIzIFoiIGZpbGw9InVybCgjZzIpIiBzdHJva2U9IiMxYTA2MTIiIHN0cm9rZS13aWR0aD0iMS4zIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+PHBhdGggZD0iTTIgMiBMMTQgMTQiIHN0cm9rZT0iI2ZmZmZmZiIgc3Ryb2tlLXdpZHRoPSIxLjUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjxwYXRoIGQ9Ik05IDE5IEwxNyAxMSIgc3Ryb2tlPSIjYTg1NWY3IiBzdHJva2Utd2lkdGg9IjIuOCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PGNpcmNsZSBjeD0iMjQiIGN5PSIyNyIgcj0iMi4yIiBmaWxsPSIjZmI3MTg1Ii8+PC9zdmc+") 2 2, auto !important;
 }
 
 .hidden { display: none !important; }

@@ -331,13 +331,40 @@
     el("activityName").value = p.activityName || "";
     el("streamUrl").value = p.streamUrl || "";
     toggleStreamUrlVisibility();
-    renderVoiceStatus(bot.voice);
+    renderVoiceStatus(bot.voice, bot.lastError);
   }
 
-  function renderVoiceStatus(voice) {
+  function renderVoiceStatus(voice, lastError) {
     const banner = el("voiceSupportBanner");
     if (banner) banner.classList.toggle("hidden", state.voiceSupported);
+    const errEl = el("vcErrorBanner");
+    if (errEl) {
+      if (lastError && /ffmpeg|youtube|audio|voice/i.test(lastError)) {
+        errEl.textContent = lastError;
+        errEl.classList.remove("hidden");
+      } else {
+        errEl.textContent = "";
+        errEl.classList.add("hidden");
+      }
+    }
     const stEl = el("vcStatusText");
+    const volSlider = el("vcVolumeInput");
+    const volVal = el("vcVolumeVal");
+    if (volSlider && volVal && document.activeElement !== volSlider) {
+      const pct = voice && typeof voice.volume === "number" ? Math.round(voice.volume * 100) : Number(volSlider.value || 150);
+      volSlider.value = String(pct);
+      volVal.textContent = pct + "%";
+    }
+    const multiEl = el("vcMultiStatus");
+    if (multiEl) {
+      const inVc = state.bots.filter(function (b) { return b.voice && b.voice.connected; }).length;
+      if (state.bots.length > 0) {
+        multiEl.textContent = "Bots in VC: " + inVc + " / " + state.bots.length;
+        multiEl.classList.remove("hidden");
+      } else {
+        multiEl.classList.add("hidden");
+      }
+    }
     const qList = el("vcQueueList");
     if (!stEl || !qList) return;
     if (!voice || !voice.connected) {
@@ -462,6 +489,7 @@
         .filter(function (c) { return c.type === 2 || c.type === 13; })
         .sort(function (a, b) { return (a.position || 0) - (b.position || 0); });
       const vcSel = el("voiceChannelSelect");
+      const vcIn = el("vcIdInput");
       if (vcSel) {
         vcSel.innerHTML = "";
         if (state.voiceChannels.length === 0) {
@@ -473,6 +501,7 @@
             opt.textContent = vc.name;
             vcSel.appendChild(opt);
           });
+          if (vcIn && !vcIn.value) vcIn.value = state.voiceChannels[0].id;
         }
       }
       state.channels = textChannels;
@@ -893,6 +922,26 @@
       } catch (err) { showToast("Status error: " + err.message); }
     });
 
+    el("applyAllPresenceBtn").addEventListener("click", async function () {
+      if (state.bots.length === 0) return showToast("Connect at least one bot first.");
+      const msgEl = el("presenceMsg");
+      msgEl.classList.add("hidden");
+      try {
+        const res = await api("/api/bots/presence-all", {
+          method: "POST",
+          body: JSON.stringify({
+            status: el("presenceStatus").value,
+            activityType: Number(el("activityType").value),
+            activityName: el("activityName").value.trim(),
+            streamUrl: el("streamUrl").value.trim()
+          })
+        });
+        const count = Array.isArray(res.updated) ? res.updated.length : 0;
+        msgEl.textContent = "Status applied to all " + count + " bot(s)!";
+        msgEl.classList.remove("hidden");
+      } catch (err) { showToast("All-bots status error: " + err.message); }
+    });
+
     el("addRuleForm").addEventListener("submit", async function (e) {
       e.preventDefault();
       const bot = getActiveBot();
@@ -933,18 +982,30 @@
       } catch (err) { box.innerHTML = '<div class="error-text">' + escapeHtml(err.message) + '</div>'; }
     });
 
+    if (el("voiceChannelSelect")) {
+      el("voiceChannelSelect").addEventListener("change", function () {
+        if (el("vcIdInput") && el("voiceChannelSelect").value) {
+          el("vcIdInput").value = el("voiceChannelSelect").value;
+        }
+      });
+    }
+
     el("joinVcBtn").addEventListener("click", async function () {
       const bot = getActiveBot();
       const vcSel = el("voiceChannelSelect");
-      if (!bot || !state.activeGuildId || !vcSel || !vcSel.value) return showToast("Select a bot, server & voice channel.");
-      const chName = vcSel.options[vcSel.selectedIndex] ? vcSel.options[vcSel.selectedIndex].textContent : vcSel.value;
+      const vcId = (el("vcIdInput") ? el("vcIdInput").value.trim() : "") || (vcSel ? vcSel.value : "");
+      if (!bot || !vcId) return showToast("Select a bot & enter Voice Channel / Server ID.");
+      const chName = vcSel && vcSel.value === vcId && vcSel.options[vcSel.selectedIndex]
+        ? vcSel.options[vcSel.selectedIndex].textContent
+        : vcId;
       try {
         const res = await api("/api/bots/" + bot.id + "/voice/join", {
           method: "POST",
-          body: JSON.stringify({ guildId: state.activeGuildId, channelId: vcSel.value, channelName: chName })
+          body: JSON.stringify({ guildId: state.activeGuildId || "", channelId: vcId, channelName: chName })
         });
-        renderVoiceStatus(res.voice);
-        showToast("Joined Voice Channel: " + chName);
+        await refreshBotsList();
+        renderVoiceStatus(res.voice, "");
+        showToast("Joined Voice Channel: " + (res.voice && res.voice.channelName ? res.voice.channelName : chName));
       } catch (err) { showToast("VC Join error: " + err.message); }
     });
 
@@ -953,22 +1014,65 @@
       if (!bot) return;
       try {
         const res = await api("/api/bots/" + bot.id + "/voice/leave", { method: "POST" });
-        renderVoiceStatus(res.voice);
+        await refreshBotsList();
+        renderVoiceStatus(res.voice, "");
         showToast("Left Voice Channel.");
       } catch (err) { showToast(err.message); }
     });
+
+    if (el("joinAllVcBtn")) {
+      el("joinAllVcBtn").addEventListener("click", async function () {
+        if (!state.bots.length) return showToast("Add at least one bot first.");
+        const vcSel = el("voiceChannelSelect");
+        const vcId = (el("vcIdInput") ? el("vcIdInput").value.trim() : "") || (vcSel ? vcSel.value : "");
+        if (!vcId) return showToast("Paste a Voice Channel ID or Server ID.");
+        const chName = vcSel && vcSel.value === vcId && vcSel.options[vcSel.selectedIndex]
+          ? vcSel.options[vcSel.selectedIndex].textContent
+          : vcId;
+        try {
+          const res = await api("/api/bots/voice/join-all", {
+            method: "POST",
+            body: JSON.stringify({ guildId: state.activeGuildId || "", channelId: vcId, channelName: chName })
+          });
+          await refreshBotsList();
+          const results = Array.isArray(res.results) ? res.results : [];
+          const okCount = results.filter(function (r) { return r.ok; }).length;
+          const failList = results.filter(function (r) { return !r.ok; });
+          const active = getActiveBot();
+          renderVoiceStatus(active ? active.voice : null, failList[0] ? failList[0].error : "");
+          if (failList.length > 0 && okCount === 0) {
+            showToast("Join All failed: " + (failList[0].error || "Check VC ID / bot server invite"));
+          } else {
+            showToast("Joined " + okCount + " / " + results.length + " bots to VC!");
+          }
+        } catch (err) { showToast("Join All error: " + err.message); }
+      });
+    }
+
+    if (el("leaveAllVcBtn")) {
+      el("leaveAllVcBtn").addEventListener("click", async function () {
+        if (!state.bots.length) return;
+        try {
+          await api("/api/bots/voice/leave-all", { method: "POST" });
+          await refreshBotsList();
+          renderVoiceStatus(null, "");
+          showToast("All bots left Voice Channel.");
+        } catch (err) { showToast(err.message); }
+      });
+    }
 
     el("playSongUrlBtn").addEventListener("click", async function () {
       const bot = getActiveBot();
       const url = el("songUrlInput").value.trim();
       if (!bot || !url) return showToast("Select a connected bot and enter an audio URL.");
+      const isYt = /youtu(\.be|be\.com)/i.test(url);
       try {
         const res = await api("/api/bots/" + bot.id + "/voice/play", {
           method: "POST",
-          body: JSON.stringify({ url: url, title: url.split("/").pop() || url })
+          body: JSON.stringify({ url: url, title: isYt ? "Loading YouTube audio..." : (url.split("/").pop() || url) })
         });
         el("songUrlInput").value = "";
-        renderVoiceStatus(res.voice);
+        renderVoiceStatus(res.voice, "");
         showToast("Added to VC queue!");
       } catch (err) { showToast("Play error: " + err.message); }
     });
@@ -978,7 +1082,7 @@
       const file = el("songFileInput").files && el("songFileInput").files[0];
       if (!bot || !file) return;
       try {
-        const headers = { "X-File-Name": file.name };
+        const headers = { "X-File-Name": encodeURIComponent(file.name) };
         if (state.panelKey) headers["X-Panel-Key"] = state.panelKey;
         const resp = await fetch("/api/bots/" + bot.id + "/voice/upload", {
           method: "POST",
@@ -1007,18 +1111,27 @@
       });
     });
 
-    el("vcVolumeInput").addEventListener("input", function () {
-      el("vcVolumeVal").textContent = el("vcVolumeInput").value + "%";
-    });
-    el("vcVolumeInput").addEventListener("change", async function () {
-      const bot = getActiveBot();
-      if (!bot) return;
+    let volTimer = null;
+    async function pushVolumeAll(pct) {
+      const vol = Math.max(0, Math.min(5, Number(pct) / 100));
       try {
-        await api("/api/bots/" + bot.id + "/voice/control", {
-          method: "POST",
-          body: JSON.stringify({ action: "volume", volume: Number(el("vcVolumeInput").value) / 100 })
-        });
+        if (state.bots.length > 0) {
+          await api("/api/bots/voice/volume-all", {
+            method: "POST",
+            body: JSON.stringify({ volume: vol })
+          });
+        }
       } catch (_) { }
+    }
+    el("vcVolumeInput").addEventListener("input", function () {
+      const pct = el("vcVolumeInput").value;
+      el("vcVolumeVal").textContent = pct + "%";
+      clearTimeout(volTimer);
+      volTimer = setTimeout(function () { pushVolumeAll(pct); }, 100);
+    });
+    el("vcVolumeInput").addEventListener("change", function () {
+      clearTimeout(volTimer);
+      pushVolumeAll(el("vcVolumeInput").value);
     });
 
     try {

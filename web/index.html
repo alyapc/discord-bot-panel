@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Discord Bot Web Controller — Shadow Panel</title>
-  <link rel="stylesheet" href="/styles.css" />
+  <title>Discord Bot Web Controller - Shadow Panel</title>
+  <link rel="stylesheet" href="/styles.css?v=4" />
 </head>
 <body>
   <!-- Animated Ambient Background (Anime Character Layer + Aura Canvas + Optional Video) -->
@@ -84,7 +84,7 @@
         <div class="nav-column">
           <div class="nav-header">
             <div>
-              <div id="botDisplayName" class="nav-title">Arise — No Bot</div>
+              <div id="botDisplayName" class="nav-title">Arise â€” No Bot</div>
               <div id="botStatusLine" class="nav-sub">Add a Bot Token to start</div>
             </div>
             <button id="disconnectBotBtn" class="icon-btn danger hidden" type="button" title="Disconnect Bot">&#x23FB;</button>
@@ -127,7 +127,7 @@
           <div class="empty-state anime-card">
             <div class="anime-badge">SYSTEM READY</div>
             <h3>Shadow Bot Controller</h3>
-            <p>Click <strong>+ Add Bot</strong>, paste your official Discord Bot Token, and control multiple bots live — Streaming status, messages, auto-replies, and built-in Video Clip Player.</p>
+            <p>Click <strong>+ Add Bot</strong>, paste your official Discord Bot Token, and control multiple bots live â€” Streaming status, messages, auto-replies, and built-in Video Clip Player.</p>
           </div>
         </div>
 
@@ -197,6 +197,7 @@
 
             <div id="presenceMsg" class="status-text hidden"></div>
             <button type="submit" class="btn primary full">Update Bot Status</button>
+            <button id="applyAllPresenceBtn" type="button" class="btn secondary full">Apply Status to All Bots</button>
           </form>
         </section>
 
@@ -208,15 +209,23 @@
             </div>
             <label class="field-label" for="voiceChannelSelect">Voice Channel</label>
             <select id="voiceChannelSelect"></select>
+            <label class="field-label" for="vcIdInput">Or Paste Voice Channel ID / Server ID (Single Click All Bots)</label>
+            <input id="vcIdInput" type="text" placeholder="Voice Channel ID or Server ID" />
             <div class="nav-actions">
               <button id="joinVcBtn" class="btn primary mini" type="button">Join VC</button>
+              <button id="joinAllVcBtn" class="btn primary mini" type="button">Join All Bots</button>
+            </div>
+            <div class="nav-actions">
               <button id="leaveVcBtn" class="btn secondary mini" type="button">Leave VC</button>
+              <button id="leaveAllVcBtn" class="btn secondary mini" type="button">Leave All</button>
             </div>
             <div id="vcStatusText" class="muted small-text">Not connected to a voice channel</div>
+            <div id="vcMultiStatus" class="status-text hidden"></div>
+            <div id="vcErrorBanner" class="warn-banner hidden"></div>
 
-            <label class="field-label" for="songUrlInput">Play Audio Stream URL (MP3/OGG/Radio)</label>
+            <label class="field-label" for="songUrlInput">Play YouTube or Direct Audio URL</label>
             <div class="dm-opener">
-              <input id="songUrlInput" type="url" placeholder="https://.../song.mp3" />
+              <input id="songUrlInput" type="url" placeholder="https://youtu.be/... or https://.../song.mp3" />
               <button id="playSongUrlBtn" class="btn primary mini" type="button">Play</button>
             </div>
 
@@ -230,8 +239,8 @@
               <button id="vcStopBtn" class="btn secondary mini" type="button">Stop</button>
             </div>
 
-            <label class="field-label" for="vcVolumeInput">Volume Boost (<span id="vcVolumeVal">100%</span>)</label>
-            <input id="vcVolumeInput" type="range" min="0" max="300" value="100" />
+            <label class="field-label" for="vcVolumeInput">Volume Amplifier (<span id="vcVolumeVal">150%</span>)</label>
+            <input id="vcVolumeInput" type="range" min="0" max="500" value="150" />
 
             <div class="section-label">Now Playing &amp; Queue</div>
             <div id="vcQueueList" class="rules-list"></div>
@@ -291,6 +300,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/app.js"></script>
+  <script src="/app.js?v=4"></script>
 </body>
 </html>
